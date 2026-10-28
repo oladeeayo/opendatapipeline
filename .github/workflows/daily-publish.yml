@@ -1,0 +1,66 @@
+name: Daily data build and publish
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-data-build-publish
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: ${{ vars.OPEN_MATCHDAY_PUBLISH_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out private pipeline
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build all competitions
+        run: python build.py
+
+      - name: Generate public league index
+        run: python scripts/gen_index.py
+
+      - name: Validate built dataset
+        run: python scripts/check_data.py
+
+      - name: Check out public data repository
+        uses: actions/checkout@v4
+        with:
+          repository: oladeeayo/open-matchday
+          ref: master
+          path: public-data
+          ssh-key: ${{ secrets.OPEN_MATCHDAY_DEPLOY_KEY }}
+
+      - name: Publish generated CSVs and league index
+        working-directory: public-data
+        run: |
+          for source_dir in "$GITHUB_WORKSPACE"/data/*; do
+            [ -d "$source_dir" ] || continue
+            league="$(basename "$source_dir")"
+            mkdir -p "data/$league"
+            rsync -a --delete "$source_dir/" "data/$league/"
+            git add "data/$league"
+          done
+          cp "$GITHUB_WORKSPACE/build_summary.json" build_summary.json
+          cp "$GITHUB_WORKSPACE/LEAGUE_INDEX.md" LEAGUE_INDEX.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build_summary.json LEAGUE_INDEX.md
+          if git diff --cached --quiet; then
+            echo "No data changes to publish."
+          else
+            git commit -m "Daily data refresh $(date -u +%F)"
+            git push origin HEAD:master
+          fi
