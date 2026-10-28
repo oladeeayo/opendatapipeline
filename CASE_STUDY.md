@@ -4,7 +4,7 @@ A portfolio / handoff explainer for the pipeline behind `open-matchday`.
 
 ## In one sentence
 
-A dependency-free Python 3.10+ data platform that ingests six free, keyless sports sources, resolves conflicting team identities, deduplicates and merges them into one normalised record per match, enriches finished matches with period-split corners for the top-10 leagues, and publishes a single fixed-schema CSV dataset for 75 football competitions, refreshed daily through GitHub Actions with automated data-quality gates.
+A dependency-free Python 3.10+ data platform that ingests six free, keyless sports sources, resolves conflicting team identities, deduplicates and merges them into one normalised record per match, enriches finished matches with period-split corners for the top-13 leagues, and publishes a single fixed-schema CSV dataset for 75 football competitions, refreshed daily through GitHub Actions with automated data-quality gates.
 
 ## What the dataset is
 
@@ -30,7 +30,7 @@ Soccerway ───────────┘
 - **Five ingestion clients**, each owning one source, each speaking that provider's wire format directly (no Cloudflare bypass, no paid endpoint).
 - **One merge function** (`builder.merge`) with a fixed priority order and a fuzzy matcher (`_same_match`) built on alias tables, accent folding, token overlap and ambiguity guards.
 - **Four dedup/stale passes** (`drop_undated_score_dupes`, `dedupe_fixtures`, `drop_reversed_fixture_dupes`, `drop_stale_postponed_fixtures`) for the failure modes the live sources actually produce.
-- **One enrichment module** (`fotmob_corners.enrich`) that attaches total + 1H + 2H corners for the ten top leagues, with permanent per-match caching and an exact-score fallback for ambiguous short names.
+- **One enrichment module** (`fotmob_corners.enrich`) that attaches total + 1H + 2H corners for the thirteen top leagues, with permanent per-match caching and an exact-score fallback for ambiguous short names.
 - **One validation gate** (`scripts/check_data.py`) that exits non-zero on errors, so the daily job never commits broken data.
 - **One CLI runner** (`build.py`) with `--only`, deterministic and idempotent, and a second monthly audit job that diffs the live snapshot against a fresh rebuild.
 
@@ -73,7 +73,7 @@ Each source contributes a different slice:
 - **OpenLigaDB** — authoritative for Germany 1–3: real matchdays, FT + HT, goal minutes + scorer names.
 - **ESPN** — freshness edge for the current round across 41 leagues, plus goal-minute summary data for top-5 and UEFA.
 - **football-data.co.uk** — stats and half-time backfill (shots, targets, fouls, corners, cards) for 19 leagues, with a ~1–2 gameweek lag and a latin-1 encoding gotcha.
-- **Fotmob** — corner splits for the top-10 leagues, via its keyless `matchDetails` endpoint.
+- **Fotmob** — corner splits for the top-13 leagues (the top-10 European first divisions plus the EFL Championship, League One and League Two), via its keyless `matchDetails` endpoint.
 - **Soccerway** — fill-in for the 43 competitions without a full ESPN/fd spine: results + upcoming fixtures, no stats, via an embedded JS blob whose field semantics had to be reverse-engineered.
 
 **Solution:** fixed priority (`OpenLigaDB > fixturedl > ESPN > fd.co.uk > Soccerway`), source-isolated clients, and merge logic that only overwrites a field when the higher-priority source has a fresher or more authoritative value and the lower-priority source is non-empty. Ambiguous fd rows that match multiple merged rows are dropped rather than guessed.
@@ -89,12 +89,12 @@ The sources disagree about dates and venues in ways that need explicit passes, n
 
 ### 6. Enrichment that is cheap, retry-safe and never corrupts the dataset
 
-For the ten top leagues, `fotmob_corners.enrich`:
+For the thirteen top leagues, `fotmob_corners.enrich`:
 - finds the Fotmob match for each finished row by exact name match, falling back to an exact-FT-score + ±3d + shared-token match only when the conservative matcher refuses an ambiguous short name, and only when it leaves exactly one candidate;
 - caches the six corner values per finished match id permanently — finished matches are immutable, so entries are never re-fetched;
 - **never caches a partial response**, so a failed or incomplete request is retried on the next build rather than leaving a wrong-looking or half-filled row.
 
-The result is 100% corner coverage (total + 1H + 2H) for the top-10 at the time of writing (699/699 played matches), with `home_corners == home_corners_1h + home_corners_2h` holding for every filled row.
+The result is 100% corner coverage (total + 1H + 2H) for the thirteen leagues at the time of writing (699/699 played matches across the original ten, plus the EFL three added 2026-10-28), with `home_corners == home_corners_1h + home_corners_2h` holding for every filled row.
 
 ### 7. A gate that prevents bad data from shipping
 

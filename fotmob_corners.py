@@ -1,12 +1,15 @@
-"""Fotmob per-match corner scraper for the top-10 European leagues.
+"""Fotmob per-match corner scraper for the top-13 European leagues.
 
 Fotmob's keyless public API exposes team match statistics split by period
 (All / FirstHalf / SecondHalf). Corners are available in every period, so one
 matchDetails request gives home/away corners for the whole match and for each
 half. Finished matches are immutable, so responses are cached locally.
 
-Coverage (verified 2026-10): all 10 leagues below return corners in all three
-periods. Any league not listed here is skipped (columns stay empty).
+Coverage (verified 2026-10-28): all 13 leagues below return corners in all
+three periods - the 2026/27 top-10 European first divisions plus the three
+English EFL divisions (Championship, League One, League Two; Fotmob ids 48,
+108 and 109 - NOT 124/125, which are the Scottish League One/Two). Any league
+not listed here is skipped (columns stay empty).
 """
 from __future__ import annotations
 
@@ -21,7 +24,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 from httpx_util import UA
 
-# folder -> Fotmob league id (2026/27 top-10 European first divisions)
+# folder -> Fotmob league id (2026/27 top-10 European first divisions +
+# the three English EFL divisions)
 CORNER_LEAGUES: dict[str, int] = {
     "ENG_1_premier-league": 47,
     "ESP_1_la-liga": 87,
@@ -33,6 +37,11 @@ CORNER_LEAGUES: dict[str, int] = {
     "BEL_1_pro-league": 40,
     "TUR_1_super-lig": 71,
     "GRE_1_super-league": 135,
+    # England EFL (verified 2026-10-28: totals + 1H/2H splits on finished
+    # matches - QPR v Swansea, Sheff Wed v Cambridge, Barnet v York)
+    "ENG_2_championship": 48,
+    "ENG_3_league-one": 108,
+    "ENG_4_league-two": 109,
 }
 
 LEAGUE_URL = "https://www.fotmob.com/leagues/{league_id}/overview"
