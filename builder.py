@@ -18,6 +18,7 @@ import os
 import re
 import unicodedata
 import datetime as dt
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 import espn_client
@@ -515,6 +516,60 @@ def drop_stale_postponed_fixtures(rows: list[dict]) -> tuple[list[dict], int]:
     return [r for r in rows if id(r) not in dead], len(dead)
 
 
+def drop_cross_source_pairing_dupes(rows: list[dict], folder: str) -> tuple[list[dict], int]:
+    """fixturedl and ESPN can list the SAME fixture at dates far enough apart
+    (> +/-3d) that merge() and every date-window pass keep both: the league
+    total then overshoots its pinned full-season count and check_data.py fails
+    the whole build (2026-11-13: ENG_3/ENG_4 at 554 vs pinned 552 - 'Luton
+    Town v Cambridge United' fixturedl 2026-11-14 vs ESPN 2027-02-02).
+
+    Group rows by EXACT normalized ordered pairing (never fuzzy: _same_team
+    links 'Stade Brestois 29' to 'Stade Rennais' on the shared generic token
+    'stade' and would eat a real fixture - that cost FRA_1 its 306th row in
+    testing). All observed cross-source duplicates carry identical canonical
+    names from both providers.
+
+    A group of ONLY unplayed rows in which each source appears AT MOST ONCE
+    but >=2 sources are present holds competing descriptions of ONE fixture:
+    keep the highest-priority row (same rank as merge()).
+
+    Three guards keep real fixtures safe:
+    - a source listing the pairing twice+ => untouched: split-season leagues
+      (A-League, HNL, Scottish lower tiers, Prva liga) legitimately meet the
+      same pairing twice with the same orientation, and grouping is
+      season-wide so a full-coverage source always trips this guard;
+    - any played row in the group => untouched: an autumn result + spring
+      rematch of the same orientation is exactly those leagues' structure
+      (results are never dropped here - dedupe_fixtures already owns that);
+    - cups/UEFA excluded (two-leg and neutral-venue ties), like the
+      check_fixtures pairing warning."""
+    if "CUP" in folder or folder.startswith("UEFA"):
+        return rows, 0
+    rank = {"openligadb": 0, "fixturedl": 1, "espn": 2, "fd.co.uk": 3}
+    groups: dict[tuple[str, str], list[int]] = {}
+    for i, r in enumerate(rows):
+        key = (norm_team(r.get("home", "")), norm_team(r.get("away", "")))
+        if all(key):
+            groups.setdefault(key, []).append(i)
+
+    dead: set[int] = set()
+    for idxs in groups.values():
+        if len(idxs) < 2:
+            continue
+        if any(rows[i].get("ft_home") is not None for i in idxs):
+            continue  # played row involved -> not ours to resolve
+        src_count = Counter(rows[i].get("source") for i in idxs)
+        if any(n > 1 for n in src_count.values()):
+            continue  # one source lists it twice+ -> legit multi-meeting
+        if len(src_count) < 2:
+            continue  # single source -> not our conflict to resolve
+        keep = min(idxs, key=lambda i: rank.get(rows[i].get("source"), 9))
+        dead.update(i for i in idxs if i != keep)
+    if not dead:
+        return rows, 0
+    return [r for i, r in enumerate(rows) if i not in dead], len(dead)
+
+
 def finalize(rows: list[dict]) -> list[dict]:
     for r in rows:
         for f in ("ft_home", "ft_away", "ht_home", "ht_away"):
@@ -601,6 +656,7 @@ def build_league(lg: League, season: str) -> dict:
     rows, dup_fx = dedupe_fixtures(rows)
     rows, dup_rev = drop_reversed_fixture_dupes(rows)
     rows, stale_fx = drop_stale_postponed_fixtures(rows)
+    rows, cross_fx = drop_cross_source_pairing_dupes(rows, lg.folder)
     rows = finalize(rows)
     dropped = MERGE_STATS.pop("dropped_fd", 0)
 
@@ -644,7 +700,8 @@ def build_league(lg: League, season: str) -> dict:
 
     return {"league": lg.name, "folder": folder, "dropped_fd": dropped,
             "dropped_dup_fixtures": dup_fx, "dropped_reversed_dupes": dup_rev,
-            "dropped_stale_postponed": stale_fx, "corners": corners,
+            "dropped_stale_postponed": stale_fx,
+            "dropped_cross_source_dupes": cross_fx, "corners": corners,
             "results": len(results),
             "fixtures": len(fixtures), "errors": errors,
             "latest": max((r.get("date") or "") for r in results) if results else ""}
