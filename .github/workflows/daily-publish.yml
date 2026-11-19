@@ -29,6 +29,15 @@ jobs:
       - name: Build all competitions
         run: python build.py
 
+      # Pre-match odds and the next-round over-2.5 model. Leagues Flashscore
+      # does not carry are left untouched; a Flashscore outage must not stop
+      # the core dataset from publishing, so this step may fail on its own.
+      - name: Collect pre-match odds
+        continue-on-error: true
+        env:
+          ODDS_DAYS: "14"
+        run: python odds_build.py --data-root data --days "$ODDS_DAYS"
+
       - name: Generate public league index
         run: python scripts/gen_index.py
 
