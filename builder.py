@@ -219,10 +219,15 @@ _TEAM_ALIASES = {
 # them (Paris FC vs PSG, FC Barcelona vs Espanyol de Barcelona, Real vs
 # Atletico Madrid, Sheffield Utd vs Sheffield Wednesday, Man Utd vs ... Utd).
 _AMBIG_TOKENS = {"paris", "barcelona", "madrid", "sheffield", "bristol",
-                 "nottingham", "united",
+                 "nottingham", "united", "dundee",
                  "manchester", "real", "sporting", "athletic", "racing",
                  "deportivo", "city", "town", "county", "rovers",
                  "wanderers", "dynamo", "spartak", "lokomotiv", "national"}
+# "dundee" is ambiguous in Scotland: Dundee and Dundee United are separate
+# clubs in the SAME league, so the containment rule ("dundee" ⊂ "dundeeunited")
+# merged "Hibernian v Dundee United" (played 2026-11-21) onto the unplayed
+# "Hibernian v Dundee" (2026-11-24) and published a future-dated 0-4 result —
+# check_data.py failed the 2026-11-22 daily run on it.
 
 # tokens too generic to distinguish clubs (short ones dropped by length)
 _GENERIC_TOKENS = {"club", "the", "calcio", "fussball", "football", "futbol"}
@@ -548,7 +553,7 @@ def drop_cross_source_pairing_dupes(rows: list[dict], folder: str) -> tuple[list
     rank = {"openligadb": 0, "fixturedl": 1, "espn": 2, "fd.co.uk": 3}
     groups: dict[tuple[str, str], list[int]] = {}
     for i, r in enumerate(rows):
-        key = (norm_team(r.get("home", "")), norm_team(r.get("away", "")))
+        key = (_alias_norm(r.get("home", "")), _alias_norm(r.get("away", "")))
         if all(key):
             groups.setdefault(key, []).append(i)
 
@@ -568,6 +573,21 @@ def drop_cross_source_pairing_dupes(rows: list[dict], folder: str) -> tuple[list
     if not dead:
         return rows, 0
     return [r for i, r in enumerate(rows) if i not in dead], len(dead)
+
+
+def _alias_norm(name: str) -> str:
+    """norm_team() AFTER alias resolution.
+
+    Sources name the same club differently (ESPN 'Pau' / 'Stade de Reims' vs
+    fixturedl 'Pau FC' / 'Stade DE Reims'), so raw norm_team() grouping left
+    the SAME fixture in two groups when their dates had drifted >3d apart:
+    2026-11-22 Ligue 2 kept ESPN 'Pau v Stade de Reims' 2027-01-18 next to
+    fixturedl 'Pau FC v Stade DE Reims' 2027-01-14 and reached 307 rows vs the
+    pinned 306. Aliases are curated one-to-one (short form -> spine name), so
+    resolving them cannot collapse two different clubs.
+    """
+    n = norm_team(name)
+    return norm_team(_TEAM_ALIASES.get(n, name))
 
 
 def finalize(rows: list[dict]) -> list[dict]:
