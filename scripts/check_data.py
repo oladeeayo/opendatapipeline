@@ -24,26 +24,13 @@ import os
 import sys
 from collections import Counter
 
+# scripts/ is sys.path[0] when run as a script; the totals live in leagues.py
+# at the repo root so the builder and this gate can never disagree.
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from leagues import EXPECTED_TOTALS as PINNED_TOTALS  # noqa: E402
+
 SEASON = "2627"
 TODAY = dt.date.today()
-
-# Full-season totals that a complete spine must reach (league folders only).
-PINNED_TOTALS = {
-    "ENG_1_premier-league": 380,
-    "ENG_2_championship": 552,
-    "ENG_3_league-one": 552,
-    "ENG_4_league-two": 552,
-    "GER_1_bundesliga": 306,
-    "GER_2_2-bundesliga": 306,
-    "GER_3_3-liga": 380,
-    "ESP_1_la-liga": 380,
-    "ITA_1_serie-a": 380,
-    "FRA_1_ligue-1": 306,
-    "FRA_2_ligue-2": 306,
-    "POR_1_primeira-liga": 306,
-    "NED_1_eredivisie": 306,
-    "TUR_1_super-lig": 306,
-}
 
 errors: list[str] = []
 warnings: list[str] = []

@@ -159,3 +159,25 @@ OTHERS = [
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS
 
 BY_FOLDER: dict[str, League] = {lg.folder: lg for lg in ALL}
+
+# Full-season match counts for the tracked double round-robin leagues.
+# Single source of truth: builder.reconcile_overshoot() drops cross-source
+# duplicate rows against these, scripts/check_data.py fails the build when a
+# league still misses the mark. Add a league here only if its format is a
+# fixed double round robin (18 clubs = 306, 20 = 380, 24 = 552).
+EXPECTED_TOTALS: dict[str, int] = {
+    "ENG_1_premier-league": 380,
+    "ENG_2_championship": 552,
+    "ENG_3_league-one": 552,
+    "ENG_4_league-two": 552,
+    "GER_1_bundesliga": 306,
+    "GER_2_2-bundesliga": 306,
+    "GER_3_3-liga": 380,
+    "ESP_1_la-liga": 380,
+    "ITA_1_serie-a": 380,
+    "FRA_1_ligue-1": 306,
+    "FRA_2_ligue-2": 306,
+    "POR_1_primeira-liga": 306,
+    "NED_1_eredivisie": 306,
+    "TUR_1_super-lig": 306,
+}

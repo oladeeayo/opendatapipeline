@@ -27,7 +27,7 @@ import fd_client
 import fixturedl_client
 import soccerway_client
 import fotmob_corners
-from leagues import League
+from leagues import League, EXPECTED_TOTALS
 
 CANON = ["gw", "date", "time", "home", "away",
          "ft_home", "ft_away", "ft_result",
@@ -161,11 +161,17 @@ _TEAM_ALIASES = {
     "willemii": "Willem II", "excelsior": "Excelsior Rotterdam",
     "telstar": "Telstar", "zwolle": "PEC Zwolle", "cambuur": "SC Cambuur",
     # Portugal (fd abbreviations)
-    "academico": "Academico Viseu", "estoril": "Estoril Praia",
+    "academico": "Academico Viseu",
+    # ESPN spells the club out ('Académico de Viseu' / 'Vitória de Guimaraes')
+    # where fixturedl says 'Académico' / 'Vitória SC'. Keys are norm_team()
+    # forms, so the accented 'é'/'ó' are gone: acadmi…, vitri… — which is why
+    # the obvious ASCII spellings would never fire.
+    "acadmicodeviseu": "Académico",
+    "estoril": "Estoril Praia",
     "alverca": "FC Alverca", "rioave": "Rio Ave FC", "riove": "Rio Ave FC",
     "gilvicente": "Gil Vicente FC", "gilvicentefc": "Gil Vicente FC",
     "guimaraes": "Vitória SC", "vguimaraes": "Vitória SC",
-    "vitoriasc": "Vitória SC",
+    "vitoriasc": "Vitória SC", "vitriadeguimaraes": "Vitória SC",
     "maritimo": "Maritimo M.", "benfica": "SL Benfica",
     "casapia": "Casa Pia AC", "moreirense": "Moreirense FC",
     "nacional": "CD Nacional", "santaclara": "Santa Clara",
@@ -575,6 +581,62 @@ def drop_cross_source_pairing_dupes(rows: list[dict], folder: str) -> tuple[list
     return [r for i, r in enumerate(rows) if i not in dead], len(dead)
 
 
+def reconcile_overshoot(rows: list[dict], folder: str) -> tuple[list[dict], int]:
+    """Last-resort de-duplication for a PINNED league holding more rows than
+    a full season can contain.
+
+    Every pass above this one matches on names and dates, so each provider
+    spelling or schedule drift it misses turns into another pinned-total
+    failure plus another hand-curated alias: FRA_2 307 (2026-11-22), POR_1
+    308 (2026-11-27 — ESPN 'Académico de Viseu'/'Vitória de Guimaraes' a
+    week away from fixturedl's slot for the same round). Correctness that
+    depends on somebody noticing each variant is the actual defect.
+
+    This pass ignores naming: it only fires when the league is OVER its
+    known full-season total, so a complete or short league is never touched
+    and nothing can be lost from it. Two rows are the same fixture when both
+    sides match under _same_team (aliases + token rules), their dates are the
+    closest of any candidate pair, and each source lists this pairing only
+    once — a provider listing it twice is a real second meeting, and split-
+    season leagues (the ones that legitimately repeat a pairing) are not
+    pinned at all. The lower-priority source is dropped, matching merge().
+    """
+    want = EXPECTED_TOTALS.get(folder)
+    if not want or len(rows) <= want:
+        return rows, 0
+    rank = {"openligadb": 0, "fixturedl": 1, "espn": 2, "fd.co.uk": 3}
+    kept = list(rows)
+    dropped = 0
+    while len(kept) > want:
+        unplayed = [(i, r) for i, r in enumerate(kept) if r.get("ft_home") is None]
+        best: tuple[tuple[int, int], int, dict] | None = None
+        for x, (i, a) in enumerate(unplayed):
+            for j, b in unplayed[x + 1:]:
+                sa, sb = a.get("source"), b.get("source")
+                if not sa or not sb or sa == sb:
+                    continue
+                if not (_same_team(a.get("home", ""), b.get("home", ""))
+                        and _same_team(a.get("away", ""), b.get("away", ""))):
+                    continue
+                if any(sum(1 for r in kept
+                           if r.get("source") == row["source"]
+                           and _same_team(row.get("home", ""), r.get("home", ""))
+                           and _same_team(row.get("away", ""), r.get("away", ""))) > 1
+                       for row in (a, b)):
+                    continue  # that provider lists this pairing twice: real
+                da, db = _parse_date(a.get("date")), _parse_date(b.get("date"))
+                gap = abs((da - db).days) if da and db else 10 ** 4
+                drop = b if rank.get(sb, 9) >= rank.get(sa, 9) else a
+                key = (gap, rank.get(drop["source"], 9))
+                if best is None or key < best[0]:
+                    best = (key, j if drop is b else i, drop)
+        if best is None:
+            break  # nothing left that can only be a duplicate; the gate decides
+        del kept[best[1]]
+        dropped += 1
+    return kept, dropped
+
+
 def _alias_norm(name: str) -> str:
     """norm_team() AFTER alias resolution.
 
@@ -677,6 +739,7 @@ def build_league(lg: League, season: str) -> dict:
     rows, dup_rev = drop_reversed_fixture_dupes(rows)
     rows, stale_fx = drop_stale_postponed_fixtures(rows)
     rows, cross_fx = drop_cross_source_pairing_dupes(rows, lg.folder)
+    rows, over_fx = reconcile_overshoot(rows, lg.folder)
     rows = finalize(rows)
     dropped = MERGE_STATS.pop("dropped_fd", 0)
 
@@ -721,7 +784,8 @@ def build_league(lg: League, season: str) -> dict:
     return {"league": lg.name, "folder": folder, "dropped_fd": dropped,
             "dropped_dup_fixtures": dup_fx, "dropped_reversed_dupes": dup_rev,
             "dropped_stale_postponed": stale_fx,
-            "dropped_cross_source_dupes": cross_fx, "corners": corners,
+            "dropped_cross_source_dupes": cross_fx,
+            "dropped_overshoot": over_fx, "corners": corners,
             "results": len(results),
             "fixtures": len(fixtures), "errors": errors,
             "latest": max((r.get("date") or "") for r in results) if results else ""}
