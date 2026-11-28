@@ -164,6 +164,15 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
             away_score = get_int_field("AU")
         # kickoff (lead-in) first; own in-segment AO as fallback
         ts = lead_ts or get_int_field("AO")
+        # The lead-in AD is this record's own kick-off, so it is the only
+        # safe source for the clock time (AO is a last-update stamp).
+        # Without it every Soccerway-only league published fixtures with
+        # a date but no time.
+        kickoff_utc = ""
+        if lead_ts:
+            kickoff_utc = datetime.utcfromtimestamp(lead_ts).strftime(
+                "%Y-%m-%dT%H:%M:%SZ"
+            )
         away = get_str_field("AF")
 
         # Clean home team name: strip D1/D2 delimiters from ends, remove other control chars
@@ -189,6 +198,7 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
                     "ft_home": home_score,
                     "ft_away": away_score,
                     "source": "soccerway",
+                    "kickoff_utc": kickoff_utc,
                 }
             )
         elif date_str:
@@ -203,6 +213,7 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
                     "ft_home": None,
                     "ft_away": None,
                     "source": "soccerway",
+                    "kickoff_utc": kickoff_utc,
                 }
             )
 
