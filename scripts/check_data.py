@@ -71,6 +71,7 @@ def check_results(folder: str, rows: list[dict]) -> None:
 
 def check_fixtures(folder: str, rows: list[dict]) -> None:
     pairs: Counter = Counter()
+    no_time: list[str] = []
     for i, r in enumerate(rows, start=2):
         where = f"fixtures[{i}] {r.get('home','')} v {r.get('away','')}"
         d = r.get("date")
@@ -85,6 +86,13 @@ def check_fixtures(folder: str, rows: list[dict]) -> None:
         if fd < TODAY - dt.timedelta(days=2):
             warnings.append(f"{folder}: {where} — past-dated unplayed fixture ({d}), stale postponement?")
         pairs[(r.get("home", ""), r.get("away", ""))] += 1
+        if not r.get("time"):
+            no_time.append(f"{r.get('home', '')} v {r.get('away', '')}")
+    if no_time:
+        warnings.append(
+            f"{folder}: {len(no_time)}/{len(rows)} fixtures have no kickoff time "
+            f"(e.g. {no_time[0]})"
+        )
     if "CUP" not in folder and not folder.startswith("UEFA"):
         for (h, a), n in pairs.items():
             if n > 2:

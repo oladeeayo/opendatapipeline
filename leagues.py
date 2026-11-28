@@ -154,6 +154,31 @@ OTHERS = [
     League("JPN_1_j1-league", "J1 League",          "Japan", espn="jpn.1", calendar_year=True),
     League("AUS_1_a-league", "A-Leagues",           "Australia", espn="aus.1"),
     League("CHN_1_super-league", "Chinese Super League", "China", espn="chn.1", calendar_year=True),
+
+    # --- bet-friendly additions (verified scrapable 2026-11-28) -------------
+    # Liquid pre-match markets and keyless coverage. ESPN rows carry kickoff
+    # timestamps and a full month window; Soccerway rows carry the schedule
+    # page plus kickoff timestamps (see soccerway_client kickoff_utc).
+    League("SAU_1_pro-league",       "Saudi Pro League",           "Saudi Arabia", espn="ksa.1"),
+    League("USA_2_usl-championship", "USL Championship",           "United States", espn="usa.usl.1", calendar_year=True),
+    League("COL_1_primera-a",        "Categoría Primera A",        "Colombia",     espn="col.1", calendar_year=True),
+    League("CHI_1_primera-division", "Primera División",           "Chile",        espn="chi.1", calendar_year=True),
+    League("RSA_1_premiership",      "South African Premiership",  "South Africa", espn="rsa.1"),
+    League("IND_1_super-league",     "Indian Super League",        "India",        espn="ind.1"),
+    League("IRE_1_premier-division", "League of Ireland Premier Division", "Ireland", soccerway="ireland/premier-division"),
+    League("ISL_1_besta-deild-karla", "Besta deild karla",         "Iceland",      soccerway="iceland/besta-deild-karla"),
+    League("HUN_1_nb-i",             "Nemzeti Bajnokság I",        "Hungary",      soccerway="hungary/nb-i"),
+    League("BUL_1_efbet-liga",       "efbet Liga",                 "Bulgaria",     soccerway="bulgaria/parva-liga"),
+    League("MKD_1_1-mfl",            "1. MFL",                     "North Macedonia", soccerway="north-macedonia/1-mfl"),
+    League("GRE_2_super-league-2",   "Super League 2",             "Greece",       soccerway="greece/super-league-2"),
+    League("TUR_2_1-lig",            "1. Lig",                     "Turkey",       soccerway="turkey/1-lig"),
+    League("POR_2_liga-portugal-2",  "Liga Portugal 2",            "Portugal",     soccerway="portugal/liga-portugal-2"),
+    League("BEL_2_challenger-pro-league", "Challenger Pro League",  "Belgium",     soccerway="belgium/challenger-pro-league"),
+    League("EGY_1_premier-league",   "Egyptian Premier League",    "Egypt",        soccerway="egypt/premier-league"),
+    League("MAR_1_botola-pro",       "Botola Pro",                 "Morocco",      soccerway="morocco/botola-pro"),
+    League("KOR_1_k-league-1",       "K League 1",                 "South Korea",  soccerway="south-korea/k-league-1"),
+    League("THA_1_thai-league-1",    "Thai League 1",              "Thailand",     soccerway="thailand/thai-league-1"),
+    League("IDN_1_liga-1",           "Liga 1",                     "Indonesia",    soccerway="indonesia/liga-1"),
 ]
 
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS
