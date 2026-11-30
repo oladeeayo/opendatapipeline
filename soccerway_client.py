@@ -71,8 +71,10 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
                   CODE<D1>value<D1> for string values
 
     Key fields per match:
-        CX<D1>home_team<D1>     - Home team name
-        ER<D1>Round N<D1>       - Round number
+        CX<D1>home_team<D1>     - Home team name (runs to the next field
+                                  marker: ER when a round exists, RW when
+                                  the league carries no round data)
+        ER<D1>Round N<D1>       - Round number (optional)
         AG<D1>home_score<D2>    - Home score (90m / +1 shootout-advance)
         AU<D1>away_score<D2>    - Away score (90m)
         REA/REB<D1>score<D2>    - FINAL score incl. extra time (present
@@ -90,6 +92,10 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
     """
     results: list[dict[str, Any]] = []
     pos = 0
+    # A field marker inside the blob is `<D2>CODE<D1>` ("¬ER÷", "¬RW÷"): the
+    # code is terminated by D1 and preceded by D2 (the previous value's
+    # terminator). Values run from a marker's D1 to the next marker's D2.
+    mark = re.compile(re.escape(D2) + r"([A-Z]{1,4})" + re.escape(D1))
 
     while True:
         # Find CX<D1> marker for a match
@@ -97,23 +103,27 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
         if cx_pos < 0:
             break
 
-        # Extract home team (between CX<D1> and ER<D1>)
-        home_start = cx_pos + 2
-        er_pos = data.find("ER" + D1, home_start)
-        if er_pos < 0:
-            pos = home_start + 2
+        # The home name runs from CX<D1> up to the first field marker after
+        # it. That marker is ER (round) on leagues Soccerway attaches rounds
+        # to, and RW (state) on leagues it does not (Premier League 2, EFL
+        # Professional Development League) — so the marker is read, never
+        # assumed. Assuming ER also let one round-less record pick up the
+        # NEXT record's ER, dating rows one match off.
+        home_start = cx_pos + len("CX" + D1)
+        m1 = mark.search(data, home_start)
+        if not m1:
+            pos = home_start
             continue
-        home = data[home_start:er_pos]
+        home = data[home_start:m1.start()]
 
-        # Extract round (between ER<D1> and RW<D1>)
-        round_start = er_pos + 2
-        rw_pos = data.find("RW" + D1, round_start)
-        if rw_pos < 0:
-            pos = round_start + 2
-            continue
-        round_raw = data[round_start:rw_pos]
-        round_m = re.search(r"(\d+)", round_raw)
-        round_num = round_m.group(1) if round_m else ""
+        # Round (ER only); absent means the row carries no gameweek.
+        round_num = ""
+        if m1.group(1) == "ER":
+            val_start = m1.end()
+            m2 = mark.search(data, val_start)
+            round_raw = data[val_start:m2.start()] if m2 else data[val_start:val_start + 40]
+            round_m = re.search(r"(\d+)", round_raw)
+            round_num = round_m.group(1) if round_m else ""
 
         # Now extract fields from the segment starting at CX position
         # We need to look at the data between this CX and the next CX
@@ -180,7 +190,7 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
         home = re.sub(r"[\x00-\x1f\x7f-\x9f]", "", home)
 
         if not home or not away:
-            pos = rw_pos + 2
+            pos = home_start
             continue
 
         date_str = ""
@@ -217,7 +227,8 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
                 }
             )
 
-        pos = rw_pos + 2
+        # advance past this record (the next CX marks where it ends)
+        pos = next_cx if next_cx >= 0 else len(data)
 
     return results
 

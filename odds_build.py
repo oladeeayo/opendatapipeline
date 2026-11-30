@@ -9,8 +9,9 @@ Writes  <data-root>/<league>/odds_fixtures_<season>.csv   upcoming fixture + mat
         <data-root>/<league>/over25_<season>.csv          next round, P(over 2.5)
 
 Only leagues the registry knows *and* Flashscore carries get files; anything
-else is left exactly as it was. Bet365, Betway and Betano are kept (see
-`BOOKMAKERS` in flashscore_client.py); every other bookmaker is dropped.
+else is left exactly as it was. Every bookmaker and every market Flashscore
+returns is kept (Bet365/Betway/Betano are normalised to short labels); restrict
+the archive with `--bookmakers bet365` or `ODDS_BOOKMAKERS=` if needed.
 
 Usage:
     python odds_build.py                       # all leagues in data/
@@ -41,7 +42,7 @@ CARD_MIN = 0.60          # the over-2.5 card bar
 
 FIX_COLS = ["gw", "date", "time", "home", "away", "match_id", "event_id",
             "kickoff_utc", "n_books", "home_odds", "draw_odds", "away_odds",
-            "btts_yes", "over25", "update_utc"]
+            "btts_yes", "over25", "over25_book", "update_utc"]
 X12_COLS = ["match_id", "event_id", "bookmaker", "home", "draw", "away",
             "home_open", "draw_open", "away_open"]
 MKT_COLS = ["match_id", "event_id", "bookmaker", "market", "scope", "line",
@@ -214,6 +215,8 @@ def match_fixtures(venue_rows: list[dict], repo_rows: list[dict]) -> dict[int, d
 # ---------------------------------------------------------------------- main ---
 def build(data_root: Path, season: str, days: int, only: list[str] | None,
           refresh: bool, full_time_only: bool, max_events: int) -> int:
+    """Collect every league's upcoming odds; bookmaker scope comes from
+    flashscore_client (all books by default)."""
     from leagues import BY_FOLDER
 
     folders = sorted(p.name for p in data_root.iterdir() if p.is_dir())
@@ -278,7 +281,16 @@ def build(data_root: Path, season: str, days: int, only: list[str] | None,
                 price = float(r["odds"])
                 if key not in prices or price > prices[key][0]:
                     prices[key] = (price, r["bookmaker"])
-            first_12 = x12[0] if x12 else {}
+            # best price per 1X2 outcome across every kept book (was: whichever
+            # book happened to come first, which is meaningless without a filter)
+            best_12 = {}
+            for r in x12:
+                for k in ("home", "draw", "away"):
+                    v = fnum(r.get(k))
+                    if v is None or v <= 1:
+                        continue
+                    if k not in best_12 or v > best_12[k][0]:
+                        best_12[k] = (v, r["bookmaker"])
             btts = prices.get(("both_teams_to_score", "", "yes"))
             over = prices.get(("over_under", "2.5", "over"))
             fx_rows.append({
@@ -288,8 +300,9 @@ def build(data_root: Path, season: str, days: int, only: list[str] | None,
                 "event_id": fx["event_id"],
                 "kickoff_utc": fx["kickoff"].strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "n_books": len({r["bookmaker"] for r in x12}),
-                "home_odds": first_12.get("home", ""), "draw_odds": first_12.get("draw", ""),
-                "away_odds": first_12.get("away", ""),
+                "home_odds": best_12.get("home", ("", ""))[0],
+                "draw_odds": best_12.get("draw", ("", ""))[0],
+                "away_odds": best_12.get("away", ("", ""))[0],
                 "btts_yes": "" if not btts else btts[0],
                 "over25": "" if not over else over[0],
                 "over25_book": "" if not over else over[1],
@@ -347,7 +360,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--refresh", action="store_true", help="ignore .cache/flashscore")
     ap.add_argument("--full-time-only", action="store_true")
     ap.add_argument("--max-events", type=int, default=0)
+    ap.add_argument("--bookmakers", nargs="*", default=None,
+                    help="keep only these book labels; default keeps every book Flashscore returns")
     args = ap.parse_args(argv[1:])
+
+    if args.bookmakers:
+        fs.set_bookmakers(args.bookmakers)
 
     root = Path(args.data_root)
     if not root.is_dir():

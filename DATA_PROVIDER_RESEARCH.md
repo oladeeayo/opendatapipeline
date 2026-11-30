@@ -202,4 +202,55 @@ Given the project's constraints (stdlib-only, no Cloudflare scraping, keyless pr
 
 ---
 
-*Research conducted 2026-10-06. API pricing and coverage may change — verify before integrating.*
+## Round 2 — Bolivia, Premier League 2, Premier Development League (2026-11-29)
+
+Requested: the Bolivian top flight, England's Premier League 2, and the
+"Premier Development League" (which resolves to two competitions — EFL's
+Professional Development League in England and the former PDL / USL League Two
+in the USA; **both** were added).
+
+### Verdict: free, keyless providers exist for all of them — Flashscore was not needed as a result source
+
+| League | Folder | Working free sources | Verified |
+|---|---|---|---|
+| División Profesional (Bolivia) | `BOL_1_division-profesional` | ESPN `bol.1` (232 events, Jan–Dec 2026) + Soccerway `bolivia/division-profesional` (120 rows) | 238 results + 23 fixtures |
+| Premier League 2 | `ENG_U21_premier-league-2` | Soccerway `england/premier-league-2` | 103 results + 111 fixtures |
+| Professional Development League (EFL) | `ENG_U21_professional-development-league` | Soccerway `england/professional-development-league` | 79 results + 108 fixtures |
+| USL League Two (old PDL) | `USA_3_usl-league-two` | Soccerway `usa/usl-league-two` | 141 results (season ends in July, so no fixtures in November) |
+
+**Not available anywhere free:** ESPN has no slug for any of the England youth
+leagues or USL League Two (every guess returns HTTP 400); football-data.co.uk,
+fixturedownload and API-Football's free tier do not carry them either.
+
+### Could the Flashscore route have collated them? Yes — for fixtures and recent results, not for a season backfill
+
+Flashscore carries all four competitions and the existing client reaches them
+without a browser:
+
+- Day feed (`f_1_<day>_3_en_1`) — `BOLIVIA: Division Profesional`,
+  `ENGLAND: Premier League 2`, `ENGLAND: Professional Development League` all
+  appear; used for upcoming fixtures and odds.
+- Competition pages expose two feeds via `initialFeeds[...]`:
+  `summary-fixtures` (scheduled) and `summary-results` (finished, `AG`/`AH`
+  carry the score, `ER` the round). So scores *are* reachable keyless.
+
+The limitation: a competition's results page serves only a **recent window**
+(~1 round / 2 weeks — 14 rows for Bolivia, 20 for PL2, 15 for USL League Two),
+not the full season, so it can maintain a league day-to-day but cannot backfill
+one. That is why these four leagues use ESPN + Soccerway as the spine and
+Flashscore only for pre-match odds.
+
+Two fixes shipped with this round:
+
+1. `soccerway_client.py` assumed every record carried an `ER` (round) marker.
+   Leagues Soccerway attaches no round to (PL2, EFL PDL) parsed to **0 rows**;
+   the marker is now read rather than assumed — `gw` is simply blank for them.
+   Round-ful leagues are unaffected (verified against Sweden, Switzerland,
+   Ireland, National League North).
+2. `flashscore_client.COUNTRY_ALIASES` had no `usa` entry, so every United
+   States competition (`USA: MLS`, `USA: USL Championship`, `USA: USL League
+   Two`) silently failed to resolve and got no odds. Added.
+
+---
+
+*Research conducted 2026-10-06; round 2 on 2026-11-29. API pricing and coverage may change — verify before integrating.*

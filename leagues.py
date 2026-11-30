@@ -179,6 +179,24 @@ OTHERS = [
     League("KOR_1_k-league-1",       "K League 1",                 "South Korea",  soccerway="south-korea/k-league-1"),
     League("THA_1_thai-league-1",    "Thai League 1",              "Thailand",     soccerway="thailand/thai-league-1"),
     League("IDN_1_liga-1",           "Liga 1",                     "Indonesia",    soccerway="indonesia/liga-1"),
+
+    # --- added 2026-11-29: Bolivia + England development leagues + USL Two ---
+    # Bolivia runs inside one calendar year (ESPN month window = Jan-Dec);
+    # Soccerway's round-14-onwards page merges into it. The two England
+    # leagues are Soccerway-only: no ESPN slug exists (400 for every guess)
+    # and Soccerway carries no round field for them, so `gw` stays empty.
+    League("BOL_1_division-profesional", "División Profesional", "Bolivia",
+           espn="bol.1", soccerway="bolivia/division-profesional",
+           calendar_year=True),
+    League("ENG_U21_premier-league-2", "Premier League 2", "England",
+           soccerway="england/premier-league-2"),
+    League("ENG_U21_professional-development-league",
+           "Professional Development League", "England",
+           soccerway="england/professional-development-league"),
+    # Formerly the Premier Development League; season runs May-July, so the
+    # board is a results-only file for most of the year.
+    League("USA_3_usl-league-two", "USL League Two", "United States",
+           soccerway="usa/usl-league-two"),
 ]
 
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS

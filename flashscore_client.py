@@ -35,6 +35,7 @@ from __future__ import annotations
 import difflib
 import gzip
 import json
+import os
 import re
 import time
 import unicodedata
@@ -71,12 +72,43 @@ PAGES = {
         "https://www.flashscore.com/football/europe/conference-league/fixtures/",
 }
 
-# Flashscore bookmaker name -> label in the CSVs. Everything else is dropped.
+# Flashscore bookmaker name -> the label written to the CSVs. Known names are
+# normalised to a short label; every other book Flashscore returns is kept under
+# its own name, because a single-book archive cannot measure agreement, best
+# price or closing-line value. Restrict with ODDS_BOOKMAKERS="bet365,Betway"
+# (or odds_build.py --bookmakers ...) if a narrower archive is ever wanted.
 BOOKMAKERS = {
     "bet365": "bet365",
     "Betway": "Betway",
     "Betano.uk": "Betano",
 }
+
+_BOOK_KEEP: set[str] | None = None
+
+
+def book_label(name: str) -> str:
+    n = (name or "").strip()
+    if not n:
+        return ""
+    return BOOKMAKERS.get(n, n)
+
+
+def set_bookmakers(names) -> None:
+    """Keep only these books (labels from the CSVs); None/empty keeps every book."""
+    global _BOOK_KEEP
+    labels = {book_label(n) for n in (names or []) if n}
+    _BOOK_KEEP = labels or None
+
+
+def _keep_book(label: str) -> bool:
+    if not label:
+        return False
+    return _BOOK_KEEP is None or label in _BOOK_KEEP
+
+
+_env_books = os.environ.get("ODDS_BOOKMAKERS", "").strip()
+if _env_books:
+    set_bookmakers([b for b in _env_books.split(",") if b.strip()])
 
 CACHE = Path(".cache") / "flashscore"
 TIMEOUT = 30
@@ -140,9 +172,11 @@ def _words(name: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", name.lower()))
 
 
-# The feed files European competitions under EUROPE, the repo under UEFA.
+# The feed files European competitions under EUROPE, the repo under UEFA, and
+# US competitions under USA, the repo under United States.
 COUNTRY_ALIASES = {"europe": "uefa", "world": "international",
-                   "southkorea": "korea", "czechia": "czechrepublic"}
+                   "southkorea": "korea", "czechia": "czechrepublic",
+                   "usa": "unitedstates"}
 
 
 def build_registry(leagues) -> dict[str, list[tuple[str, str]]]:
@@ -365,12 +399,10 @@ def parse_odds(payload: dict, event_id: str, home_pid: str = "",
     for item in odds:
         btype = item.get("bettingType") or ""
         scope = item.get("bettingScope") or ""
-        if btype == "CORRECT_SCORE":
-            continue                      # unlabelled in the feed
         if not all_scopes and scope != "FULL_TIME":
             continue
-        bk = BOOKMAKERS.get(names.get(str(item.get("bookmakerId") or ""), ""))
-        if not bk:
+        bk = book_label(names.get(str(item.get("bookmakerId") or ""), ""))
+        if not _keep_book(bk):
             continue
         entries = item.get("odds") or []
 
@@ -411,6 +443,14 @@ def parse_odds(payload: dict, event_id: str, home_pid: str = "",
                 label = (e.get("selection") or "").lower()
             elif btype == "HALF_FULL_TIME":
                 label = (e.get("winner") or "").lower()
+            elif btype == "CORRECT_SCORE":
+                gh, ga = e.get("home"), e.get("away")
+                if gh is not None and ga is not None:
+                    label = f"{gh}-{ga}"
+            elif btype == "OVER_UNDER_CORNERS":
+                label = (e.get("selection") or "").lower()
+            elif btype == "WINNER" or btype.endswith("_WINNER"):
+                label = side(e.get("eventParticipantId"))
             markets.append({
                 "event_id": event_id, "bookmaker": bk,
                 "market": btype.lower(), "scope": scope.lower(),
@@ -428,7 +468,7 @@ def fetch_odds(fixture: dict, refresh: bool = False, all_scopes: bool = True):
 
 
 def price_index(payload: dict, event_id: str) -> dict:
-    """{(market, line, selection): (price, bookmaker)} — best of the kept books."""
+    """{(market, line, selection): (price, bookmaker)} — best of every kept book."""
     _, markets = parse_odds(payload, event_id)
     out: dict = {}
     for r in markets:
