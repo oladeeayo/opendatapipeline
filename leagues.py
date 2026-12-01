@@ -197,6 +197,17 @@ OTHERS = [
     # board is a results-only file for most of the year.
     League("USA_3_usl-league-two", "USL League Two", "United States",
            soccerway="usa/usl-league-two"),
+
+    # --- added 2026-12-01: Israel + Hong Kong (Soccerway-only) --------------
+    # Soccerway slugs verified live: israel/ligat-ha-al and
+    # hong-kong/premier-league. ESPN has no usable board for either
+    # (`isr.1` answers 200 with an empty event list, `hkg.1`/`hk.1` answer
+    # HTTP 400), so Soccerway is the sole source. Both competitions split
+    # after the regular round, so neither is pinned in EXPECTED_TOTALS.
+    League("ISR_1_premier-league", "Israeli Premier League", "Israel",
+           soccerway="israel/ligat-ha-al"),
+    League("HKG_1_premier-league", "Hong Kong Premier League", "Hong Kong",
+           soccerway="hong-kong/premier-league"),
 ]
 
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS

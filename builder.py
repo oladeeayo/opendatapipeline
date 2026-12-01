@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import os
 import re
+import time
 import unicodedata
 import datetime as dt
 from collections import Counter
@@ -607,29 +608,64 @@ def reconcile_overshoot(rows: list[dict], folder: str) -> tuple[list[dict], int]
     rank = {"openligadb": 0, "fixturedl": 1, "espn": 2, "fd.co.uk": 3}
     kept = list(rows)
     dropped = 0
+
+    def same_pairing(a: dict, b: dict) -> bool:
+        return (_same_team(a.get("home", ""), b.get("home", ""))
+                and _same_team(a.get("away", ""), b.get("away", "")))
+
+    def provider_repeats(row: dict) -> bool:
+        """Does one provider list this EXACT pairing more than once?
+
+        Exact (alias-resolved) names, deliberately not _same_team: the fuzzy
+        matcher links any two clubs sharing a significant token, so it counted
+        unrelated rounds as repeats and stopped this pass from ever firing.
+        """
+        key = (_alias_norm(row.get("home", "")), _alias_norm(row.get("away", "")))
+        if not all(key):
+            return False
+        return sum(1 for r in kept
+                   if r.get("source") == row.get("source")
+                   and (_alias_norm(r.get("home", "")),
+                        _alias_norm(r.get("away", ""))) == key) > 1
+
     while len(kept) > want:
-        unplayed = [(i, r) for i, r in enumerate(kept) if r.get("ft_home") is None]
-        best: tuple[tuple[int, int], int, dict] | None = None
-        for x, (i, a) in enumerate(unplayed):
-            for j, b in unplayed[x + 1:]:
+        best: tuple[tuple[int, int, int], int, dict] | None = None
+        for x, a in enumerate(kept):
+            for j in range(x + 1, len(kept)):
+                b = kept[j]
                 sa, sb = a.get("source"), b.get("source")
                 if not sa or not sb or sa == sb:
                     continue
-                if not (_same_team(a.get("home", ""), b.get("home", ""))
-                        and _same_team(a.get("away", ""), b.get("away", ""))):
+                if not same_pairing(a, b):
                     continue
-                if any(sum(1 for r in kept
-                           if r.get("source") == row["source"]
-                           and _same_team(row.get("home", ""), r.get("home", ""))
-                           and _same_team(row.get("away", ""), r.get("away", ""))) > 1
-                       for row in (a, b)):
+                if provider_repeats(a) or provider_repeats(b):
                     continue  # that provider lists this pairing twice: real
+                a_played = a.get("ft_home") is not None
+                b_played = b.get("ft_home") is not None
+                if a_played and b_played:
+                    # Two RESULTS for one slot can only be the same match if
+                    # every source agrees on the score; a disagreement means
+                    # these are different matches and must both stay.
+                    if (a.get("ft_home"), a.get("ft_away")) != \
+                            (b.get("ft_home"), b.get("ft_away")):
+                        continue
+                    tier = 0
+                elif a_played != b_played:
+                    tier = 1  # a result always supersedes a fixture of it
+                else:
+                    tier = 2
                 da, db = _parse_date(a.get("date")), _parse_date(b.get("date"))
                 gap = abs((da - db).days) if da and db else 10 ** 4
-                drop = b if rank.get(sb, 9) >= rank.get(sa, 9) else a
-                key = (gap, rank.get(drop["source"], 9))
+                # keep the higher-priority row; among equals keep the result
+                if a_played and not b_played:
+                    drop = b
+                elif b_played and not a_played:
+                    drop = a
+                else:
+                    drop = b if rank.get(sb, 9) >= rank.get(sa, 9) else a
+                key = (tier, gap, rank.get(drop["source"], 9))
                 if best is None or key < best[0]:
-                    best = (key, j if drop is b else i, drop)
+                    best = (key, j if drop is b else x, drop)
         if best is None:
             break  # nothing left that can only be a duplicate; the gate decides
         del kept[best[1]]
@@ -692,38 +728,110 @@ def fetch_goal_minutes_threaded(lg: League, matches: list[dict]) -> None:
             m["goal_minutes"] = ",".join(str(x) for x in mins)
 
 
+def _write_results(f, results: list[dict]) -> None:
+    w = csv.DictWriter(f, fieldnames=CANON, extrasaction="ignore")
+    w.writeheader()
+    w.writerows({c: r.get(c, "") for c in CANON} for r in results)
+
+
+def _write_fixtures(f, fixtures: list[dict]) -> None:
+    w = csv.writer(f)
+    w.writerow(["gw", "date", "time", "home", "away"])
+    for r in fixtures:
+        w.writerow([r.get(c, "") for c in ("gw", "date", "time", "home", "away")])
+
+
+def _write_goals(f, results: list[dict]) -> None:
+    w = csv.writer(f)
+    w.writerow(["gw", "date", "home", "away", "minute",
+                "score_home", "score_away", "scorer"])
+    for r in results:
+        for g in r.get("_goals") or []:
+            w.writerow([r.get("gw"), r.get("date"), r.get("home"), r.get("away"),
+                        g.get("minute"), g.get("score_h"), g.get("score_a"),
+                        g.get("scorer")])
+        if r.get("goal_minutes") and not (r.get("_goals")):
+            for m in str(r["goal_minutes"]).split(","):
+                if m:
+                    w.writerow([r.get("gw"), r.get("date"), r.get("home"),
+                                r.get("away"), m, "", "", ""])
+
+
+def _load_rows(path: str) -> list[dict]:
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            return list(csv.DictReader(f))
+    except OSError:
+        return []
+
+
+def _atomic_write(path: str, write) -> None:
+    """Temp file + rename: an unattended run that dies mid-write must never
+    leave a truncated CSV for the next step to publish."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        write(f)
+    os.replace(tmp, path)
+
+
+def _csv_row_count(path: str) -> int:
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            return max(0, sum(1 for _ in csv.reader(f)) - 1)
+    except OSError:
+        return 0
+
+
+def _fetch_source(name: str, fetch, fallback: list[dict],
+                  warnings: list[str]) -> list[dict]:
+    """One provider, one retry, then DEGRADE instead of failing the league.
+
+    A provider outage is reported as a warning: the other sources still
+    describe the same league, and a source that really is broken keeps
+    failing daily until somebody reads the warning. Failing the whole
+    publish on a transient outage (or, worse, on an optional enrichment)
+    is what made the daily build look "always broken".
+    """
+    try:
+        return fetch()
+    except Exception as first:  # noqa: BLE001
+        time.sleep(2)
+        try:
+            return fetch()
+        except Exception as second:  # noqa: BLE001
+            warnings.append(f"{name}: {second}" if str(second) == str(first)
+                            else f"{name}: {first} / retry: {second}")
+            return fallback
+
+
 def build_league(lg: League, season: str) -> dict:
     rows: list[dict] = []
     errors: list[str] = []
+    warnings: list[str] = []
 
     if lg.openligadb:
-        try:
-            rows += openligadb_client.fetch_league(lg.openligadb)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"openligadb: {e}")
+        rows += _fetch_source("openligadb",
+                              lambda: openligadb_client.fetch_league(lg.openligadb),
+                              [], warnings)
     if lg.fixturedl:
-        try:
-            rows += fixturedl_client.fetch(lg.fixturedl)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"fixturedl: {e}")
+        rows += _fetch_source("fixturedl",
+                              lambda: fixturedl_client.fetch(lg.fixturedl),
+                              [], warnings)
     if lg.espn:
-        try:
-            espn_rows = espn_client.fetch_league(lg.espn, calendar_year=lg.calendar_year)
+        def espn_rows():
+            got = espn_client.fetch_league(lg.espn, calendar_year=lg.calendar_year)
             if lg.goal_minutes:
-                fetch_goal_minutes_threaded(lg, espn_rows)
-            rows += espn_rows
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"espn: {e}")
+                fetch_goal_minutes_threaded(lg, got)
+            return got
+        rows += _fetch_source("espn", espn_rows, [], warnings)
     if lg.fd_div:
-        try:
-            rows += fd_client.fetch_division(lg.fd_div, season)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"fd: {e}")
+        rows += _fetch_source("fd",
+                              lambda: fd_client.fetch_division(lg.fd_div, season),
+                              [], warnings)
     if lg.soccerway:
-        try:
-            rows += soccerway_client.fetch_league(lg.soccerway)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"soccerway: {e}")
+        rows += _fetch_source("soccerway",
+                              lambda: soccerway_client.fetch_league(lg.soccerway),
+                              [], warnings)
 
     rows = merge(rows)
     if lg.main_round_from:
@@ -747,8 +855,11 @@ def build_league(lg: League, season: str) -> dict:
     if lg.folder in fotmob_corners.CORNER_LEAGUES:
         try:
             corners = fotmob_corners.enrich(rows, lg.folder)
-        except Exception as e:  # noqa: BLE001
-            errors.append(f"fotmob corners: {e}")
+        except Exception as e:  # noqa: BLE001 - enrichment only
+            warnings.append(f"fotmob corners: {e}")
+        else:
+            if fotmob_corners.LAST_ERROR:
+                warnings.append(f"fotmob corners: {fotmob_corners.LAST_ERROR}")
 
     results = [r for r in rows if r.get("ft_result") in ("H", "D", "A")]
     fixtures = [r for r in rows if r.get("ft_result") not in ("H", "D", "A")]
@@ -756,30 +867,30 @@ def build_league(lg: League, season: str) -> dict:
     folder = os.path.join("data", lg.folder)
     os.makedirs(folder, exist_ok=True)
 
-    with open(os.path.join(folder, f"results_{season}.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=CANON, extrasaction="ignore")
-        w.writeheader()
-        w.writerows({c: r.get(c, "") for c in CANON} for r in results)
+    res_path = os.path.join(folder, f"results_{season}.csv")
+    fix_path = os.path.join(folder, f"fixtures_{season}.csv")
+    if not rows:
+        # Total blackout for this league. Never overwrite a good board with
+        # empty files (each rsync --delete would publish that emptiness).
+        old_results = _csv_row_count(res_path)
+        old_fixtures = _csv_row_count(fix_path)
+        if old_results or old_fixtures:
+            warnings.append("no rows from any source this run; kept previous CSVs")
+            return {"league": lg.name, "folder": folder, "dropped_fd": dropped,
+                    "corners": 0, "results": old_results,
+                    "fixtures": old_fixtures, "errors": errors,
+                    "warnings": warnings,
+                    "latest": max((r.get("date") or "") for r in
+                                  _load_rows(res_path)) if old_results else ""}
+        errors.append("no rows from any source")
 
-    with open(os.path.join(folder, f"fixtures_{season}.csv"), "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["gw", "date", "time", "home", "away"])
-        for r in fixtures:
-            w.writerow([r.get(c, "") for c in ("gw", "date", "time", "home", "away")])
+    _atomic_write(res_path, lambda f: _write_results(f, results))
+    _atomic_write(fix_path, lambda f: _write_fixtures(f, fixtures))
 
     write_goals = lg.goal_minutes or lg.openligadb  # OpenLigaDB always has goal data
     if write_goals:
-        with open(os.path.join(folder, f"goals_{season}.csv"), "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["gw", "date", "home", "away", "minute", "score_home", "score_away", "scorer"])
-            for r in results:
-                for g in r.get("_goals") or []:
-                    w.writerow([r.get("gw"), r.get("date"), r.get("home"), r.get("away"),
-                                g.get("minute"), g.get("score_h"), g.get("score_a"), g.get("scorer")])
-                if r.get("goal_minutes") and not (r.get("_goals")):
-                    for m in str(r["goal_minutes"]).split(","):
-                        if m:
-                            w.writerow([r.get("gw"), r.get("date"), r.get("home"), r.get("away"), m, "", "", ""])
+        _atomic_write(os.path.join(folder, f"goals_{season}.csv"),
+                      lambda f: _write_goals(f, results))
 
     return {"league": lg.name, "folder": folder, "dropped_fd": dropped,
             "dropped_dup_fixtures": dup_fx, "dropped_reversed_dupes": dup_rev,
@@ -788,4 +899,5 @@ def build_league(lg: League, season: str) -> dict:
             "dropped_overshoot": over_fx, "corners": corners,
             "results": len(results),
             "fixtures": len(fixtures), "errors": errors,
+            "warnings": warnings,
             "latest": max((r.get("date") or "") for r in results) if results else ""}

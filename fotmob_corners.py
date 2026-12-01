@@ -19,10 +19,27 @@ import os
 import re
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from httpx_util import UA
+
+# FotMob fronts these endpoints with an edge/auth gate that answers 401 to
+# datacenter IPs (the GitHub-hosted runners) even though the same requests
+# work from a home connection. Corners are an ENRICHMENT, never the reason a
+# league exists: when the gate closes the build publishes without them and
+# records a warning. That 401 used to be appended to the league's errors,
+# which made check_data.py fail the entire daily build.
+LAST_ERROR: str | None = None
+FAIL_STREAK_LIMIT = 4
+
+_blocked = False
+_fail_streak = 0
+
+
+class FotMobUnavailable(RuntimeError):
+    """FotMob refused (or stopped answering); stop calling it this run."""
 
 # folder -> Fotmob league id (2026/27 top-10 European first divisions +
 # the three English EFL divisions)
@@ -60,20 +77,35 @@ def _fold(s: str) -> str:
     return unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
 
 
-def _get(url: str, retries: int = 3) -> str:
+def _get(url: str, retries: int = 2) -> str:
+    global _blocked, _fail_streak
+    if _blocked:
+        raise FotMobUnavailable("fotmob blocked earlier in this run; using cache")
+    last: Exception | None = None
     for attempt in range(1, retries + 1):
         try:
             req = urllib.request.Request(url, headers={
                 "User-Agent": UA,
-                "Accept": "application/json,text/html",
+                "Accept": "application/json,text/html,application/xhtml+xml",
+                "Accept-Language": "en-GB,en;q=0.9",
+                "Referer": "https://www.fotmob.com/",
             })
             with urllib.request.urlopen(req, timeout=30) as r:
-                return r.read().decode("utf-8", errors="replace")
-        except Exception:  # noqa: BLE001
-            if attempt == retries:
-                raise
+                html = r.read().decode("utf-8", errors="replace")
+            _fail_streak = 0
+            return html
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code in (400, 401, 403, 404):
+                break  # permanent gate: retrying cannot help
+        except Exception as e:  # noqa: BLE001
+            last = e
+        if attempt != retries:
             time.sleep(1.5 * attempt)
-    raise RuntimeError("unreachable")
+    _fail_streak += 1
+    if _fail_streak >= FAIL_STREAK_LIMIT:
+        _blocked = True
+    raise FotMobUnavailable(f"{type(last).__name__}: {last}")
 
 
 def _score(status: dict) -> tuple[int, int] | None:
@@ -211,16 +243,25 @@ def _loose(r: dict, m: dict) -> bool:
         team(r.get("away", ""), m.get("away", ""))
 
 
-def enrich(rows: list[dict], folder: str) -> int:
-    """Attach 1H/2H/total corner columns to finished rows. Returns match count."""
-    league_id = CORNER_LEAGUES.get(folder)
-    if not league_id:
-        return 0
-    finished = [r for r in rows if r.get("ft_home") is not None]
-    if not finished:
-        return 0
+def _row_key(r: dict) -> str:
+    """Stable cache key: the builder row's own date and teams, folded.
 
-    matches = _league_matches(league_id)
+    Recorded on every successful match so a later run can attach cached
+    corners WITHOUT reaching FotMob's league page at all.
+    """
+    return (f"{r.get('date') or ''}|{_fold(r.get('home', '')).lower()}"
+            f"|{_fold(r.get('away', '')).lower()}")
+
+
+def _fetch_safe(match_id: int) -> list[int] | None:
+    try:
+        return _fetch_one(match_id)
+    except Exception:  # noqa: BLE001 - enrichment only, never fatal
+        return None
+
+
+def _pair(finished: list[dict], matches: list[dict]) -> list[tuple[dict, int]]:
+    """(builder row, Fotmob match id) for every row with a unique candidate."""
     used: set[int] = set()
     todo: list[tuple[dict, int]] = []
     for r in finished:
@@ -245,15 +286,64 @@ def enrich(rows: list[dict], folder: str) -> int:
             continue
         used.add(cands[0]["id"])
         todo.append((r, cands[0]["id"]))
+    return todo
+
+
+def enrich(rows: list[dict], folder: str) -> int:
+    """Attach 1H/2H/total corner columns to finished rows. Returns match count.
+
+    NEVER raises: a FotMob outage sets LAST_ERROR for the caller to record as
+    a warning. Cached corners (and the row -> match index) are replayed even
+    when no network call succeeds, so a blocked runner keeps the columns it
+    already knew.
+    """
+    global LAST_ERROR
+    LAST_ERROR = None
+    league_id = CORNER_LEAGUES.get(folder)
+    if not league_id:
+        return 0
+    finished = [r for r in rows if r.get("ft_home") is not None]
+    if not finished:
+        return 0
 
     cache = _load_cache()
-    missing = [mid for _, mid in todo if not _complete(cache.get(str(mid)))]
-    if missing:
+    index = cache.get("_index")
+    if not isinstance(index, dict):
+        index = {}
+
+    todo: list[tuple[dict, int]] = []
+    is_new_index = False
+    try:
+        matches = _league_matches(league_id)
+    except Exception as e:  # noqa: BLE001 - optional source
+        matches = []
+        LAST_ERROR = str(e)
+    if matches:
+        todo = _pair(finished, matches)
+        for row, mid in todo:
+            key = _row_key(row)
+            if index.get(key) != mid:
+                index[key] = mid
+                is_new_index = True
+    if not todo:
+        # No live fixture list (blocked / empty page): fall back to the ids
+        # this pipeline already recorded for these exact rows.
+        todo = [(r, index[k]) for r in finished
+                if isinstance(index.get(k := _row_key(r)), int)]
+
+    missing = list(dict.fromkeys(mid for _, mid in todo
+                                 if not _complete(cache.get(str(mid)))))
+    if missing and not _blocked:
         with ThreadPoolExecutor(max_workers=6) as ex:
-            for mid, corners in zip(missing, ex.map(_fetch_one, missing)):
+            for mid, corners in zip(missing, ex.map(_fetch_safe, missing)):
                 if _complete(corners):
                     cache[str(mid)] = corners
+    if is_new_index:
+        cache["_index"] = index
+    try:
         _save_cache(cache)
+    except OSError:
+        pass
 
     filled = 0
     for row, mid in todo:

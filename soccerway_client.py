@@ -16,11 +16,13 @@ Known country/league slugs for the 7 missing leagues:
   - norway/eliteserien
   - romania/superliga
   - russia/premier-league  (may be unreliable due to blocking)
+  - israel/ligat-ha-al
+  - hong-kong/premier-league
 """
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from httpx_util import get
@@ -38,6 +40,11 @@ SOCCERWAY_SLUGS: dict[str, tuple[str, str]] = {
     "NOR_1_eliteserien": ("norway", "eliteserien"),
     "ROU_1_liga-1": ("romania", "superliga"),
     "RUS_1_premier-liga": ("russia", "premier-league"),
+    # Verified live 2026-12-01. Note the country slug forms: Israel is
+    # `israel` + `ligat-ha-al` (NOT `premier-league`), Hong Kong is the
+    # hyphenated `hong-kong` + `premier-league` (NOT `hongkong`).
+    "ISR_1_premier-league": ("israel", "ligat-ha-al"),
+    "HKG_1_premier-league": ("hong-kong", "premier-league"),
 }
 
 # Soccerway only archives rounds from ~round 9 onwards.
@@ -180,7 +187,7 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
         # a date but no time.
         kickoff_utc = ""
         if lead_ts:
-            kickoff_utc = datetime.utcfromtimestamp(lead_ts).strftime(
+            kickoff_utc = datetime.fromtimestamp(lead_ts, tz=timezone.utc).strftime(
                 "%Y-%m-%dT%H:%M:%SZ"
             )
         away = get_str_field("AF")
@@ -196,7 +203,7 @@ def _parse_matches(data: str) -> list[dict[str, Any]]:
         date_str = ""
         if ts:
             # UTC: builds must be reproducible regardless of host timezone
-            date_str = datetime.utcfromtimestamp(ts).strftime("%Y-%m-%d")
+            date_str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
 
         if home_score is not None and away_score is not None:
             results.append(
@@ -278,18 +285,25 @@ def fetch_league(slug: str) -> list[dict[str, Any]]:
 
     # Standings page embeds recent results + some fixtures; the dedicated
     # fixtures page carries the full upcoming list (scoreless rows with AD ts).
+    # A failure is remembered instead of being swallowed: a league whose
+    # every page fails used to return [] and publish an EMPTY folder, which
+    # looked like "this league has no matches" rather than "the scrape broke".
+    failures: list[str] = []
     for page in ("standings", "fixtures"):
         try:
             absorb(get(f"https://www.soccerway.com/{country}/{league}/{page}/"))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            failures.append(f"{page}: {e}")
 
     # If both pages failed or returned nothing, fall back to results page
     if not all_matches:
         try:
             absorb(_fetch_page(country, league))
-        except Exception:
-            pass
+        except Exception as e:  # noqa: BLE001
+            failures.append(f"results: {e}")
+
+    if not all_matches and failures:
+        raise RuntimeError(f"soccerway {country}/{league}: {'; '.join(failures)}")
 
     # Fill known missing timestamps (Soccerway omits AO/AD on some rows)
     for m in all_matches.values():

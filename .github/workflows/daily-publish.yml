@@ -6,7 +6,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # write: the grace-period ledger (build_state.json) is committed back so a
+  # problem's first_seen survives the throwaway runner
+  contents: write
 
 concurrency:
   group: daily-data-build-publish
@@ -42,7 +44,25 @@ jobs:
         run: python scripts/gen_index.py
 
       - name: Validate built dataset
-        run: python scripts/check_data.py
+        run: python scripts/check_data.py --season 2627 --grace-days 7
+
+      # Single-league problems are tolerated for a week, so the ledger has to
+      # persist between runs. Commit it back even when validation failed —
+      # otherwise a recurring failure never reaches its 7-day deadline.
+      - name: Persist build health state
+        if: always()
+        run: |
+          # check_data.py touches this marker only when a problem APPEARED or
+          # CLEARED; last_seen/count ticking every run must not commit daily.
+          if [ ! -f .cache/build_state_changed ]; then
+            echo "build state unchanged (no new or cleared problems)."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build_state.json
+          git commit -m "chore: record build health $(date -u +%F)"
+          git push
 
       - name: Check out public data repository
         uses: actions/checkout@v7
@@ -71,5 +91,15 @@ jobs:
             echo "No data changes to publish."
           else
             git commit -m "Daily data refresh $(date -u +%F)"
+            # A push can lose a race with a manual edit of the public repo.
+            # Rebase and retry instead of failing a 30-minute build for it.
+            for attempt in 1 2 3; do
+              if git push origin HEAD:master; then
+                break
+              fi
+              echo "push attempt $attempt failed; rebasing on origin/master"
+              git pull --rebase origin master
+              sleep 5
+            done
             git push origin HEAD:master
           fi

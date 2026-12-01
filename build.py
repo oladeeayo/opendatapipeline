@@ -12,6 +12,7 @@ CSVs deterministically.
 from __future__ import annotations
 import argparse
 import json
+import os
 import sys
 import time
 
@@ -36,23 +37,34 @@ def main() -> int:
 
     summary = []
     t0 = time.time()
+    n_err = n_warn = 0
+    os.makedirs("data", exist_ok=True)
     for lg in targets:
         try:
             info = build_league(lg, args.season)
             errs = "; ".join(info["errors"]) or "-"
+            warns = "; ".join(info.get("warnings") or []) or "-"
             print(f"[{lg.folder:32s}] results={info['results']:4d} "
                   f"fixtures={info['fixtures']:4d} corners={info.get('corners', 0):4d} "
-                  f"latest={info['latest'] or '-'} err={errs}")
+                  f"latest={info['latest'] or '-'} err={errs} warn={warns}")
+            n_err += len(info["errors"])
+            n_warn += len(info.get("warnings") or [])
             summary.append(info)
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001 - one league must never stop the rest
             print(f"[{lg.folder}] FAILED: {e}", file=sys.stderr)
+            n_err += 1
             summary.append({"league": lg.name, "folder": lg.folder,
-                            "results": 0, "fixtures": 0, "errors": [str(e)], "latest": ""})
+                            "results": 0, "fixtures": 0, "errors": [str(e)],
+                            "warnings": [], "latest": ""})
 
-    with open("build_summary.json", "w", encoding="utf-8") as f:
-        json.dump({"season": args.season, "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    tmp = "build_summary.json.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"season": args.season,
+                   "generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                    "leagues": summary}, f, indent=2, ensure_ascii=False)
-    print(f"\nDone in {time.time() - t0:.0f}s -> build_summary.json")
+    os.replace(tmp, "build_summary.json")
+    print(f"\nDone in {time.time() - t0:.0f}s -> build_summary.json "
+          f"({len(targets)} leagues, {n_err} errors, {n_warn} warnings)")
     return 0
 
 
