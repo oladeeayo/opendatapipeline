@@ -1,0 +1,20 @@
+name: tmp state push test
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Same commit-back as the daily job
+        run: |
+          printf '{"probe":"%s"}\n' "$(date -u +%FT%TZ)" > tmp_probe.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tmp_probe.json
+          git commit -m "temp: verify GITHUB_TOKEN push"
+          git push
