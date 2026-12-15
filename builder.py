@@ -277,7 +277,12 @@ def _same_team(a: str, b: str) -> bool:
         return True
     if len(inter) == 1:
         tok = next(iter(inter))
-        if len(tok) >= 5 and tok not in _AMBIG_TOKENS:
+        # One shared token only confirms the match when one side IS that token
+        # ("Excelsior" vs "Excelsior Rotterdam"). Two different clubs from the
+        # same city ("Excelsior Rotterdam" vs "Sparta Rotterdam") share only
+        # the city, and that must never merge them: it made the Eredivisie
+        # stale-postponed pass drop ADO Den Haag v Excelsior Rotterdam.
+        if len(tok) >= 5 and tok not in _AMBIG_TOKENS and (ta == inter or tb == inter):
             return True
     # rule 5: one side is a SINGLE significant token -> test it against the
     # OTHER side's name/tokens only (never its own - that self-matched and

@@ -1,11 +1,4 @@
 {
-  "problems": {
-    "NED_1_eredivisie|pinned_total": {
-      "count": 1,
-      "detail": "total rows 305 != pinned 306",
-      "first_seen": "2026-12-07",
-      "last_seen": "2026-12-07"
-    }
-  },
+  "problems": {},
   "version": 1
 }
