@@ -58,6 +58,28 @@ RESULTS_URLS: dict[str, str] = {
     "UEFA_1_champions-league": "https://www.flashscore.com/football/europe/champions-league/results/",
     "UEFA_1_europa-league": "https://www.flashscore.com/football/europe/europa-league/results/",
     "UEFA_1_conference-league": "https://www.flashscore.com/football/europe/conference-league/results/",
+    # Batch 2: major 2nd tiers, European 1st tiers & global leagues
+    "GER_2_2-bundesliga": "https://www.flashscore.com/football/germany/2-bundesliga/results/",
+    "ESP_2_segunda-division": "https://www.flashscore.com/football/spain/laliga2/results/",
+    "ITA_2_serie-b": "https://www.flashscore.com/football/italy/serie-b/results/",
+    "FRA_2_ligue-2": "https://www.flashscore.com/football/france/ligue-2/results/",
+    "NED_2_eerste-divisie": "https://www.flashscore.com/football/netherlands/eerste-divisie/results/",
+    "SCO_1_premiership": "https://www.flashscore.com/football/scotland/premiership/results/",
+    "AUT_1_bundesliga": "https://www.flashscore.com/football/austria/bundesliga/results/",
+    "SUI_1_super-league": "https://www.flashscore.com/football/switzerland/super-league/results/",
+    "DEN_1_superliga": "https://www.flashscore.com/football/denmark/superliga/results/",
+    "SWE_1_allsvenskan": "https://www.flashscore.com/football/sweden/allsvenskan/results/",
+    "NOR_1_eliteserien": "https://www.flashscore.com/football/norway/eliteserien/results/",
+    "POL_1_ekstraklasa": "https://www.flashscore.com/football/poland/ekstraklasa/results/",
+    "CZE_1_chance-liga": "https://www.flashscore.com/football/czech-republic/chance-liga/results/",
+    "ROU_1_liga-1": "https://www.flashscore.com/football/romania/superliga/results/",
+    "CRO_1_hnl": "https://www.flashscore.com/football/croatia/hnl/results/",
+    "BRA_1_serie-a": "https://www.flashscore.com/football/brazil/serie-a-betano/results/",
+    "ARG_1_liga-profesional": "https://www.flashscore.com/football/argentina/torneo-betano/results/",
+    "USA_1_mls": "https://www.flashscore.com/football/usa/mls/results/",
+    "MEX_1_liga-mx": "https://www.flashscore.com/football/mexico/liga-mx/results/",
+    "SAU_1_pro-league": "https://www.flashscore.com/football/saudi-arabia/saudi-professional-league/results/",
+    "JPN_1_j1-league": "https://www.flashscore.com/football/japan/j1-league/results/",
 }
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "flashscore_stats")
