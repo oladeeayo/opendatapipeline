@@ -80,6 +80,16 @@ RESULTS_URLS: dict[str, str] = {
     "MEX_1_liga-mx": "https://www.flashscore.com/football/mexico/liga-mx/results/",
     "SAU_1_pro-league": "https://www.flashscore.com/football/saudi-arabia/saudi-professional-league/results/",
     "JPN_1_j1-league": "https://www.flashscore.com/football/japan/j1-league/results/",
+    # Batch 3: UK & Spain lower tiers (ESP_3 full xG; ENG_5/6, SCO_2-4, ESP_4 pos + 1H/2H corners)
+    "ESP_3_primera-federacion-group-1": "https://www.flashscore.com/football/spain/primera-rfef-group-1/results/",
+    "ESP_3_primera-federacion-group-2": "https://www.flashscore.com/football/spain/primera-rfef-group-2/results/",
+    "ENG_5_national-league": "https://www.flashscore.com/football/england/national-league/results/",
+    "ENG_6_national-league-north": "https://www.flashscore.com/football/england/national-league-north/results/",
+    "ENG_6_national-league-south": "https://www.flashscore.com/football/england/national-league-south/results/",
+    "SCO_2_championship": "https://www.flashscore.com/football/scotland/championship/results/",
+    "SCO_3_league-one": "https://www.flashscore.com/football/scotland/league-one/results/",
+    "SCO_4_league-two": "https://www.flashscore.com/football/scotland/league-two/results/",
+    "ESP_4_segunda-federacion-group-1": "https://www.flashscore.com/football/spain/segunda-rfef-group-1/results/",
 }
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "flashscore_stats")
