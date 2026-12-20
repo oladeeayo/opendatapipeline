@@ -28,6 +28,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Restore finished-match API caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/espn_summary
+            .cache/flashscore_stats
+          key: match-caches-${{ github.run_id }}
+          restore-keys: |
+            match-caches-
+
       - name: Build all competitions
         run: python build.py
 

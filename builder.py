@@ -902,7 +902,7 @@ def build_league(lg: League, season: str) -> dict:
     dropped = MERGE_STATS.pop("dropped_fd", 0)
 
     corners = 0
-    if lg.folder in fotmob_corners.CORNER_LEAGUES:
+    if os.environ.get("ENABLE_FOTMOB") == "1" and lg.folder in fotmob_corners.CORNER_LEAGUES:
         try:
             corners = fotmob_corners.enrich(rows, lg.folder)
         except Exception as e:  # noqa: BLE001 - enrichment only
