@@ -169,10 +169,54 @@ def _corners(md: dict) -> list[int] | None:
     return [ht, at, h1, a1, h2, a2]
 
 
+def _pair_float(val) -> float | None:
+    try:
+        return round(float(str(val).replace("%", "").strip()), 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _pair_int(val) -> int | None:
+    try:
+        return int(round(float(str(val).replace("%", "").strip())))
+    except (TypeError, ValueError):
+        return None
+
+
+def _extra_stats(md: dict) -> dict:
+    """Extract xG, big chances, shots inside box, and possession from the
+    same FotMob matchDetails payload (no extra HTTP requests)."""
+    periods = (((md.get("content") or {}).get("stats") or {})
+               .get("Periods") or {})
+    out: dict = {}
+    mapping = {
+        "expected_goals": ("xg", _pair_float),
+        "big_chance": ("big_chances", _pair_int),
+        "shots_inside_box": ("box_shots", _pair_int),
+        "BallPossesion": ("possession", _pair_float),
+    }
+    for section in (periods.get("All") or {}).get("stats", []):
+        for stat in section.get("stats", []):
+            key = stat.get("key")
+            if key not in mapping:
+                continue
+            vals = stat.get("stats") or []
+            if len(vals) < 2:
+                continue
+            suffix, parser = mapping[key]
+            hv, av = parser(vals[0]), parser(vals[1])
+            if hv is not None:
+                out[f"home_{suffix}"] = hv
+            if av is not None:
+                out[f"away_{suffix}"] = av
+    return out
+
+
 def _complete(c) -> bool:
-    """All six values present. Partial responses (corners totals published
-    before the half split, or a not-quite-finished match) are never cached,
-    so the next build retries them."""
+    """All six corner values present. Accepts legacy 6-element list or dict
+    {'corners': [...], 'stats': {...}}. Partial responses are never cached."""
+    if isinstance(c, dict):
+        c = c.get("corners")
     return isinstance(c, list) and len(c) == 6 and all(v is not None for v in c)
 
 
@@ -193,9 +237,12 @@ def _save_cache(cache: dict[str, list | None]) -> None:
     os.replace(tmp, CACHE_PATH)
 
 
-def _fetch_one(match_id: int) -> list[int] | None:
+def _fetch_one(match_id: int) -> dict | None:
     md = json.loads(_get(MATCH_URL.format(match_id=match_id)))
-    return _corners(md)
+    corners = _corners(md)
+    if corners is None:
+        return None
+    return {"corners": corners, "stats": _extra_stats(md)}
 
 
 def _parse(date_iso) -> dt.date:
@@ -347,11 +394,16 @@ def enrich(rows: list[dict], folder: str) -> int:
 
     filled = 0
     for row, mid in todo:
-        c = cache.get(str(mid))
-        if not _complete(c):
+        entry = cache.get(str(mid))
+        if not _complete(entry):
             continue
+        c = entry["corners"] if isinstance(entry, dict) else entry
         (row["home_corners"], row["away_corners"],
          row["home_corners_1h"], row["away_corners_1h"],
          row["home_corners_2h"], row["away_corners_2h"]) = c
+        if isinstance(entry, dict):
+            for k, v in (entry.get("stats") or {}).items():
+                if row.get(k) in (None, "", []):
+                    row[k] = v
         filled += 1
     return filled

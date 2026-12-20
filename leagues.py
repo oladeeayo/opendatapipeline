@@ -65,7 +65,7 @@ UEFA = [
 # --- domestic cups (added when a source actually has the fixtures) ----------
 CUPS = [
     League("ENG_CUP_efl-cup", "EFL Cup (Carabao Cup)", "England", espn="eng.league_cup"),
-    League("ENG_CUP_fa-cup", "FA Cup", "England", soccerway="england/fa-cup"),
+    League("ENG_CUP_fa-cup", "FA Cup", "England", espn="eng.fa", soccerway="england/fa-cup"),
     League("ESP_CUP_copa-del-rey", "Copa del Rey", "Spain",
            espn="esp.copa_del_rey", soccerway="spain/copa-del-rey"),
     League("ITA_CUP_coppa-italia", "Coppa Italia", "Italy",
@@ -77,9 +77,9 @@ CUPS = [
     League("POR_CUP_taca-de-portugal", "Taça de Portugal", "Portugal",
            soccerway="portugal/taca-de-portugal"),
     League("SCO_CUP_scottish-cup", "Scottish Cup", "Scotland",
-           soccerway="scotland/fa-cup"),
+           espn="sco.tennents", soccerway="scotland/fa-cup"),
     League("SCO_CUP_league-cup", "Scottish League Cup", "Scotland",
-           soccerway="scotland/league-cup"),
+           espn="sco.cis", soccerway="scotland/league-cup"),
     League("AUT_CUP_ofb-cup", "OFB Cup", "Austria", soccerway="austria/ofb-cup"),
     League("SUI_CUP_swiss-cup", "Swiss Cup", "Switzerland", soccerway="switzerland/swiss-cup"),
     # --- added 2026-12-12: cups the book carries (Soccerway only) ----------
@@ -114,13 +114,13 @@ OTHERS = [
     League("TUR_1_super-lig",        "Süper Lig",                 "Turkey", espn="tur.1", fd_div="T1", fixturedl="super-lig-2026"),
     League("GRE_1_super-league",     "Super League Greece",       "Greece", espn="gre.1", fd_div="G1"),
     # Previously unavailable for 2026/27 - now using Soccerway as source:
-    League("SUI_1_super-league",  "Swiss Super League",   "Switzerland", soccerway="switzerland/super-league"),
-    League("AUT_1_bundesliga",    "Austrian Bundesliga",  "Austria",     soccerway="austria/bundesliga"),
-    League("DEN_1_superliga",     "Danish Superliga",     "Denmark",     soccerway="denmark/superliga"),
-    League("SWE_1_allsvenskan",   "Allsvenskan",          "Sweden",      soccerway="sweden/allsvenskan"),
-    League("NOR_1_eliteserien",   "Eliteserien",          "Norway",      soccerway="norway/eliteserien"),
-    League("ROU_1_liga-1",        "Liga I",               "Romania",     soccerway="romania/superliga"),
-    League("RUS_1_premier-liga",  "Russian Premier Liga", "Russia",      soccerway="russia/premier-league"),
+    League("SUI_1_super-league",  "Swiss Super League",   "Switzerland", espn="sui.1", soccerway="switzerland/super-league"),
+    League("AUT_1_bundesliga",    "Austrian Bundesliga",  "Austria",     espn="aut.1", soccerway="austria/bundesliga"),
+    League("DEN_1_superliga",     "Danish Superliga",     "Denmark",     espn="den.1", soccerway="denmark/superliga"),
+    League("SWE_1_allsvenskan",   "Allsvenskan",          "Sweden",      espn="swe.1", calendar_year=True, soccerway="sweden/allsvenskan"),
+    League("NOR_1_eliteserien",   "Eliteserien",          "Norway",      espn="nor.1", calendar_year=True, soccerway="norway/eliteserien"),
+    League("ROU_1_liga-1",        "Liga I",               "Romania",     espn="rou.1", soccerway="romania/superliga"),
+    League("RUS_1_premier-liga",  "Russian Premier Liga", "Russia",      espn="rus.1", soccerway="russia/premier-league"),
     # Ireland
     League("IRE_2_first-division",  "League of Ireland First Division",  "Ireland", soccerway="ireland/division-1"),
     League("IRE_3_national-league", "League of Ireland National League", "Ireland", soccerway="ireland/national-league"),
@@ -131,7 +131,7 @@ OTHERS = [
     # Belgium
     League("BEL_U21_pro-league", "Pro League U21", "Belgium", soccerway="belgium/pro-league-u21"),
     # Wales
-    League("WAL_1_cymru-premier", "Cymru Premier", "Wales", soccerway="wales/cymru-premier"),
+    League("WAL_1_cymru-premier", "Cymru Premier", "Wales", espn="wal.1", soccerway="wales/cymru-premier"),
     League("WAL_2_cymru-north",   "Cymru North",   "Wales", soccerway="wales/cymru-north"),
     League("WAL_3_cymru-south",   "Cymru South",   "Wales", soccerway="wales/cymru-south"),
     # Additional European leagues (Soccerway — no ESPN/fixturedl coverage)
@@ -281,7 +281,7 @@ OTHERS = [
     League("GHA_1_premier-league", "Ghana Premier League", "Ghana",
            soccerway="ghana/premier-league"),
     League("PER_1_liga-1", "Liga 1", "Peru",
-           soccerway="peru/liga-1"),
+           espn="per.1", calendar_year=True, soccerway="peru/liga-1"),
     League("UAE_1_uae-league", "UAE Pro League", "United Arab Emirates",
            soccerway="united-arab-emirates/uae-league"),
     League("IRQ_1_stars-league", "Iraq Stars League", "Iraq",
@@ -301,7 +301,7 @@ OTHERS = [
     League("JAM_1_premier-league", "Jamaica Premier League", "Jamaica",
            soccerway="jamaica/premier-league"),
     League("ECU_1_liga-pro", "LigaPro Serie A", "Ecuador",
-           soccerway="ecuador/liga-pro"),
+           espn="ecu.1", soccerway="ecuador/liga-pro"),
     League("ALB_1_abissnet-superiore", "Abissnet Superiore", "Albania",
            soccerway="albania/abissnet-superiore"),
     League("ITA_3_serie-c-group-c", "Serie C Group C", "Italy",
@@ -309,7 +309,7 @@ OTHERS = [
     League("POR_3_liga-3", "Liga 3", "Portugal",
            soccerway="portugal/liga-3"),
     League("UEFA_CUP_nations-league", "UEFA Nations League", "UEFA",
-           soccerway="europe/uefa-nations-league"),
+           espn="uefa.nations", soccerway="europe/uefa-nations-league"),
 ]
 
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS

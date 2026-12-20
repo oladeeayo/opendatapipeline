@@ -28,6 +28,7 @@ import fd_client
 import fixturedl_client
 import soccerway_client
 import fotmob_corners
+import flashscore_stats
 from leagues import League, EXPECTED_TOTALS
 
 CANON = ["gw", "date", "time", "home", "away",
@@ -38,7 +39,27 @@ CANON = ["gw", "date", "time", "home", "away",
          "home_corners_1h", "away_corners_1h",
          "home_corners_2h", "away_corners_2h",
          "home_yellow", "away_yellow", "home_red", "away_red",
+         "home_possession", "away_possession",
+         "home_blocked_shots", "away_blocked_shots",
+         "home_offsides", "away_offsides",
+         "home_saves", "away_saves",
+         "home_passes", "away_passes",
+         "home_passes_acc", "away_passes_acc",
+         "home_crosses", "away_crosses",
+         "home_crosses_acc", "away_crosses_acc",
+         "home_xg", "away_xg",
+         "home_xgot", "away_xgot",
+         "home_xa", "away_xa",
+         "home_big_chances", "away_big_chances",
+         "home_box_shots", "away_box_shots",
+         "home_box_touches", "away_box_touches",
          "goal_minutes", "source"]
+
+PLAYER_COLS = ["gw", "date", "home", "away", "team", "side", "player_id",
+               "name", "position", "starter", "minutes", "goals", "assists",
+               "shots", "sot", "fouls_committed", "fouls_suffered",
+               "yellow", "red", "own_goals", "saves", "goals_conceded",
+               "shots_faced"]
 
 MERGE_STATS: dict = {}
 
@@ -718,7 +739,8 @@ def finalize(rows: list[dict]) -> list[dict]:
 
 
 def fetch_goal_minutes_threaded(lg: League, matches: list[dict]) -> None:
-    """Attach goal minutes to finished ESPN matches (top-5 leagues only)."""
+    """Attach goal events, team stats (possession, passes, etc.), and player
+    box scores to finished ESPN matches in one /summary request per game."""
     todo = [m for m in matches
             if m.get("source") == "espn" and m.get("status") == "post"
             and m.get("ft_home") is not None and not m.get("goal_minutes")]
@@ -726,11 +748,20 @@ def fetch_goal_minutes_threaded(lg: League, matches: list[dict]) -> None:
         return
 
     def work(m):
-        return m, espn_client.fetch_goal_minutes(lg.espn, m["source_id"])
+        return m, espn_client.fetch_match_summary(lg.espn, m["source_id"])
 
-    with ThreadPoolExecutor(max_workers=6) as ex:
-        for m, mins in ex.map(work, todo):
-            m["goal_minutes"] = ",".join(str(x) for x in mins)
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for m, summary in ex.map(work, todo):
+            mins = summary.get("goal_minutes") or []
+            if mins:
+                m["goal_minutes"] = ",".join(str(x) for x in mins)
+            if summary.get("goals") and not m.get("_goals"):
+                m["_goals"] = summary["goals"]
+            for k, v in (summary.get("team_stats") or {}).items():
+                if m.get(k) in (None, "", []):
+                    m[k] = v
+            if summary.get("players"):
+                m["_players"] = summary["players"]
 
 
 def _write_results(f, results: list[dict]) -> None:
@@ -749,17 +780,31 @@ def _write_fixtures(f, fixtures: list[dict]) -> None:
 def _write_goals(f, results: list[dict]) -> None:
     w = csv.writer(f)
     w.writerow(["gw", "date", "home", "away", "minute",
-                "score_home", "score_away", "scorer"])
+                "score_home", "score_away", "scorer", "side", "assist", "type"])
     for r in results:
         for g in r.get("_goals") or []:
             w.writerow([r.get("gw"), r.get("date"), r.get("home"), r.get("away"),
                         g.get("minute"), g.get("score_h"), g.get("score_a"),
-                        g.get("scorer")])
+                        g.get("scorer"), g.get("side", ""), g.get("assist", ""),
+                        g.get("type", "")])
         if r.get("goal_minutes") and not (r.get("_goals")):
             for m in str(r["goal_minutes"]).split(","):
                 if m:
                     w.writerow([r.get("gw"), r.get("date"), r.get("home"),
-                                r.get("away"), m, "", "", ""])
+                                r.get("away"), m, "", "", "", "", "", ""])
+
+
+def _write_players(f, results: list[dict]) -> None:
+    w = csv.DictWriter(f, fieldnames=PLAYER_COLS, extrasaction="ignore")
+    w.writeheader()
+    for r in results:
+        for p in r.get("_players") or []:
+            row = {c: p.get(c, "") for c in PLAYER_COLS}
+            row["gw"] = r.get("gw", "")
+            row["date"] = r.get("date", "")
+            row["home"] = r.get("home", "")
+            row["away"] = r.get("away", "")
+            w.writerow(row)
 
 
 def _load_rows(path: str) -> list[dict]:
@@ -825,7 +870,7 @@ def build_league(lg: League, season: str) -> dict:
     if lg.espn:
         def espn_rows():
             got = espn_client.fetch_league(lg.espn, calendar_year=lg.calendar_year)
-            if lg.goal_minutes:
+            if lg.espn:
                 fetch_goal_minutes_threaded(lg, got)
             return got
         rows += _fetch_source("espn", espn_rows, [], warnings)
@@ -866,6 +911,15 @@ def build_league(lg: League, season: str) -> dict:
             if fotmob_corners.LAST_ERROR:
                 warnings.append(f"fotmob corners: {fotmob_corners.LAST_ERROR}")
 
+    fs_enriched = 0
+    try:
+        fs_enriched = flashscore_stats.enrich(rows, lg.folder)
+    except Exception as e:  # noqa: BLE001 - enrichment only
+        warnings.append(f"flashscore stats: {e}")
+    else:
+        if flashscore_stats.LAST_ERROR:
+            warnings.append(f"flashscore stats: {flashscore_stats.LAST_ERROR}")
+
     results = [r for r in rows if r.get("ft_result") in ("H", "D", "A")]
     fixtures = [r for r in rows if r.get("ft_result") not in ("H", "D", "A")]
 
@@ -892,16 +946,21 @@ def build_league(lg: League, season: str) -> dict:
     _atomic_write(res_path, lambda f: _write_results(f, results))
     _atomic_write(fix_path, lambda f: _write_fixtures(f, fixtures))
 
-    write_goals = lg.goal_minutes or lg.openligadb  # OpenLigaDB always has goal data
+    write_goals = lg.goal_minutes or lg.openligadb or bool(lg.espn)  # OpenLigaDB & ESPN carry goal data
     if write_goals:
         _atomic_write(os.path.join(folder, f"goals_{season}.csv"),
                       lambda f: _write_goals(f, results))
+
+    if any(r.get("_players") for r in results):
+        _atomic_write(os.path.join(folder, f"players_{season}.csv"),
+                      lambda f: _write_players(f, results))
 
     return {"league": lg.name, "folder": folder, "dropped_fd": dropped,
             "dropped_dup_fixtures": dup_fx, "dropped_reversed_dupes": dup_rev,
             "dropped_stale_postponed": stale_fx,
             "dropped_cross_source_dupes": cross_fx,
             "dropped_overshoot": over_fx, "corners": corners,
+            "flashscore_stats": fs_enriched,
             "results": len(results),
             "fixtures": len(fixtures), "errors": errors,
             "warnings": warnings,
