@@ -41,6 +41,25 @@ HEADERS = {
     "Accept": "*/*",
 }
 
+RESULTS_URLS: dict[str, str] = {
+    "ENG_1_premier-league": "https://www.flashscore.com/football/england/premier-league/results/",
+    "ESP_1_la-liga": "https://www.flashscore.com/football/spain/laliga/results/",
+    "GER_1_bundesliga": "https://www.flashscore.com/football/germany/bundesliga/results/",
+    "ITA_1_serie-a": "https://www.flashscore.com/football/italy/serie-a/results/",
+    "FRA_1_ligue-1": "https://www.flashscore.com/football/france/ligue-1/results/",
+    "NED_1_eredivisie": "https://www.flashscore.com/football/netherlands/eredivisie/results/",
+    "POR_1_primeira-liga": "https://www.flashscore.com/football/portugal/liga-portugal/results/",
+    "BEL_1_pro-league": "https://www.flashscore.com/football/belgium/jupiler-pro-league/results/",
+    "TUR_1_super-lig": "https://www.flashscore.com/football/turkey/super-lig/results/",
+    "GRE_1_super-league": "https://www.flashscore.com/football/greece/super-league/results/",
+    "ENG_2_championship": "https://www.flashscore.com/football/england/championship/results/",
+    "ENG_3_league-one": "https://www.flashscore.com/football/england/league-one/results/",
+    "ENG_4_league-two": "https://www.flashscore.com/football/england/league-two/results/",
+    "UEFA_1_champions-league": "https://www.flashscore.com/football/europe/champions-league/results/",
+    "UEFA_1_europa-league": "https://www.flashscore.com/football/europe/europa-league/results/",
+    "UEFA_1_conference-league": "https://www.flashscore.com/football/europe/conference-league/results/",
+}
+
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "flashscore_stats")
 INDEX_PATH = os.path.join(CACHE_DIR, "_index.json")
 
@@ -310,7 +329,19 @@ def _match_row_to_event(row: dict, events_by_date: dict[dt.date, list[dict]]) ->
     return cands[0]["id"] if len(cands) == 1 else None
 
 
-def enrich(rows: list[dict], folder: str = "") -> int:
+def _load_league_results_events(folder: str) -> list[dict]:
+    """Fetch finished matches for one league from its public /results/ page."""
+    url = RESULTS_URLS.get(folder)
+    if not url or _blocked:
+        return []
+    try:
+        html = _get(url, timeout=20)
+        return _parse_day_feed(html)
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def enrich(rows: list[dict], folder: str = "", use_results_page: bool = False) -> int:
     """Backfill missing xG, xGOT, xA, big chances, box shots, box touches,
     possession, passes, crosses, saves, offsides, and 1H/2H corners on
     finished rows from Flashscore. NEVER raises."""
@@ -321,10 +352,17 @@ def enrich(rows: list[dict], folder: str = "") -> int:
         return 0
 
     try:
-        events = _load_recent_events(days_back=7)
+        events = list(_load_recent_events(days_back=7))
     except Exception as e:  # noqa: BLE001
         events = []
         LAST_ERROR = str(e)
+
+    if use_results_page and folder in RESULTS_URLS:
+        seen = {ev["id"] for ev in events}
+        for ev in _load_league_results_events(folder):
+            if ev["id"] not in seen:
+                seen.add(ev["id"])
+                events.append(ev)
 
     events_by_date: dict[dt.date, list[dict]] = {}
     for ev in events:
