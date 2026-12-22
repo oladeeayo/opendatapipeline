@@ -88,7 +88,7 @@ CUPS = [
     League("ENG_CUP_fa-trophy", "FA Trophy", "England",
            soccerway="england/fa-trophy"),
     League("ENG_CUP_efl-trophy", "EFL Trophy", "England",
-           espn="eng.trophy", soccerway="england/football-league-trophy"),
+           espn="eng.trophy"),
     League("ITA_CUP_supercoppa", "Supercoppa Italiana", "Italy",
            espn="ita.super_cup", soccerway="italy/super-cup"),
 ]
