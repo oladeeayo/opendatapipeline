@@ -87,6 +87,10 @@ CUPS = [
            soccerway="france/coupe-de-france"),
     League("ENG_CUP_fa-trophy", "FA Trophy", "England",
            soccerway="england/fa-trophy"),
+    League("ENG_CUP_efl-trophy", "EFL Trophy", "England",
+           espn="eng.trophy", soccerway="england/football-league-trophy"),
+    League("ITA_CUP_supercoppa", "Supercoppa Italiana", "Italy",
+           espn="ita.super_cup", soccerway="italy/super-cup"),
 ]
 
 # --- other tracked leagues: results + HT where available ---------------------
@@ -310,6 +314,8 @@ OTHERS = [
            soccerway="portugal/liga-3"),
     League("UEFA_CUP_nations-league", "UEFA Nations League", "UEFA",
            espn="uefa.nations", soccerway="europe/uefa-nations-league"),
+    League("ALG_1_ligue-1", "Ligue 1", "Algeria",
+           soccerway="algeria/ligue-1"),
 ]
 
 ALL: list[League] = TOP5 + UEFA + CUPS + OTHERS

@@ -90,6 +90,10 @@ RESULTS_URLS: dict[str, str] = {
     "SCO_3_league-one": "https://www.flashscore.com/football/scotland/league-one/results/",
     "SCO_4_league-two": "https://www.flashscore.com/football/scotland/league-two/results/",
     "ESP_4_segunda-federacion-group-1": "https://www.flashscore.com/football/spain/segunda-rfef-group-1/results/",
+    # Batch 4: added from SportyBet gap check
+    "ENG_CUP_efl-trophy": "https://www.flashscore.com/football/england/efl-trophy/results/",
+    "ALG_1_ligue-1": "https://www.flashscore.com/football/algeria/ligue-1/results/",
+    "ITA_CUP_supercoppa": "https://www.flashscore.com/football/italy/super-cup/results/",
 }
 
 CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache", "flashscore_stats")
